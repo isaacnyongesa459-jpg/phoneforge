@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createSequence, ValidationError } = require('../src/numberGenerator');
 const { buildFile, validateFormat } = require('../src/fileFormats');
-const { sendDocument, TelegramDeliveryError } = require('../src/telegram');
+const { classifyTelegramRejection, sendDocument, TelegramDeliveryError } = require('../src/telegram');
 
 const tempFile = path.join(__dirname, 'telegram-fixture.txt');
 
@@ -68,6 +68,15 @@ test('defaults to TXT and rejects unsupported file formats', () => {
   assert.throws(() => validateFormat('pdf'), (error) => error instanceof ValidationError && error.field === 'format');
 });
 
+test('classifies unstarted and blocked Telegram conversations separately', () => {
+  const unstarted = classifyTelegramRejection({ status: 403 }, { error_code: 403, description: "Forbidden: bot can't initiate conversation with a user" });
+  const blocked = classifyTelegramRejection({ status: 403 }, { error_code: 403, description: 'Forbidden: bot was blocked by the user' });
+  assert.equal(unstarted.code, 'telegram_bot_not_started');
+  assert.equal(blocked.code, 'telegram_bot_blocked');
+  assert.doesNotMatch(unstarted.message, /Forbidden:/i);
+  assert.doesNotMatch(blocked.message, /Forbidden:/i);
+});
+
 test('sends a TXT document with a Telegram-compatible multipart request', async (t) => {
   await fs.writeFile(tempFile, '72636360\n72636361', 'utf8');
   t.after(() => fs.rm(tempFile, { force: true }));
@@ -78,7 +87,7 @@ test('sends a TXT document with a Telegram-compatible multipart request', async 
     request.resume();
     request.on('end', () => {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ ok: true, result: { message_id: 42 } }));
+      response.end(JSON.stringify({ ok: true, result: { message_id: 42, document: { file_id: 'telegram-file-42' } } }));
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -89,15 +98,54 @@ test('sends a TXT document with a Telegram-compatible multipart request', async 
     filePath: tempFile,
     filename: 'phone_numbers_test.txt',
     caption: 'PhoneForge test batch',
-    token: '123:TEST',
-    chatId: '987654',
+    token: ' 123:TEST ',
+    chatId: ' 987654 ',
     apiBaseUrl: `http://127.0.0.1:${address.port}`,
   });
 
-  assert.deepEqual(result, { messageId: 42, delivered: true });
+  assert.deepEqual(result, { messageId: 42, documentId: 'telegram-file-42', delivered: true });
   assert.equal(requests[0].method, 'POST');
   assert.equal(requests[0].url, '/bot123:TEST/sendDocument');
   assert.match(requests[0].contentType, /^multipart\/form-data;/);
+});
+
+test('reports invalid tokens and unknown chat IDs without exposing credentials or raw Telegram text', async (t) => {
+  await fs.writeFile(tempFile, 'one', 'utf8');
+  t.after(() => fs.rm(tempFile, { force: true }));
+  const originalWarn = console.warn;
+  const logs = [];
+  console.warn = (...args) => logs.push(args.join(' '));
+  t.after(() => { console.warn = originalWarn; });
+
+  const cases = [
+    { status: 401, payload: { ok: false, error_code: 401, description: 'Unauthorized' }, token: 'fake-invalid-token', chatId: '12345', code: 'telegram_invalid_token' },
+    { status: 400, payload: { ok: false, error_code: 400, description: 'Bad Request: chat not found' }, token: 'fake-valid-token', chatId: 'fake-private-chat', code: 'telegram_chat_not_found' },
+  ];
+
+  for (const entry of cases) {
+    const server = http.createServer((request, response) => {
+      request.resume();
+      request.on('end', () => {
+        response.statusCode = entry.status;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify(entry.payload));
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    try {
+      await assert.rejects(
+        sendDocument({ filePath: tempFile, filename: 'test.txt', caption: 'test', token: entry.token, chatId: entry.chatId, apiBaseUrl: `http://127.0.0.1:${address.port}` }),
+        (error) => error instanceof TelegramDeliveryError && error.code === entry.code && !error.message.includes(entry.token) && !error.message.includes(entry.chatId) && !error.message.includes(entry.payload.description),
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  assert.ok(logs.some((line) => line.includes('telegram_invalid_token')));
+  assert.ok(logs.some((line) => line.includes('telegram_chat_not_found')));
+  assert.ok(logs.every((line) => !line.includes('fake-invalid-token') && !line.includes('fake-valid-token') && !line.includes('fake-private-chat')));
 });
 
 test('returns a safe error when Telegram rejects the upload', async (t) => {
@@ -175,6 +223,10 @@ test('returns each selected file format for download even when Telegram delivery
     assert.equal(payload.ok, false);
     assert.equal(payload.statuses.generation, 'complete');
     assert.equal(payload.statuses.delivery, 'failed');
+    assert.equal(payload.error.code, 'telegram_rejected');
+    assert.equal(payload.error.httpStatus, 400);
+    assert.equal(payload.error.telegramErrorCode, 400);
+    assert.equal(payload.batch.deliveryError, 'telegram_rejected');
     assert.equal(payload.batch.format, format);
     assert.equal(payload.download.filename, payload.batch.filename);
     assert.ok(payload.download.filename.endsWith(`.${format}`));

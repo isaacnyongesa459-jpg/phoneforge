@@ -86,6 +86,7 @@ function safeBatchMetadata(batch) {
     date: batch.date,
     durationMs: batch.durationMs,
     delivery: batch.delivery,
+    deliveryError: batch.deliveryError,
   };
 }
 
@@ -154,14 +155,20 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
     });
   } catch (error) {
     batch.delivery = error instanceof TelegramDeliveryError && error.code === 'telegram_not_configured' ? 'not_configured' : 'failed';
+    batch.deliveryError = error instanceof TelegramDeliveryError ? error.code : 'generation_failed';
     batch.durationMs = Date.now() - startedAt;
     addHistory(batch);
     const status = batch.delivery === 'not_configured' ? 503 : 502;
     const code = error instanceof TelegramDeliveryError ? error.code : 'generation_failed';
-    const message = error instanceof TelegramDeliveryError ? error.message : 'The batch could not be delivered. Try again.';
+    const message = error instanceof TelegramDeliveryError ? error.message : 'The file could not be generated or delivered. Try again.';
     return res.status(status).json({
       ok: false,
-      error: { code, message },
+      error: {
+        code,
+        message,
+        ...(error instanceof TelegramDeliveryError && error.httpStatus ? { httpStatus: error.httpStatus } : {}),
+        ...(error instanceof TelegramDeliveryError && error.telegramErrorCode ? { telegramErrorCode: error.telegramErrorCode } : {}),
+      },
       batch: safeBatchMetadata(batch),
       download: fileBuffer ? { filename, mimeType, data: fileBuffer.toString('base64') } : null,
       statuses: { generation: 'complete', delivery: 'failed' },

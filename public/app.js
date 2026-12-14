@@ -130,7 +130,7 @@ function renderHistory(history) {
     <td>${formatCount(batch.count)}</td>
     <td>${escapeHtml(formatLabels[batch.format] || batch.format?.toUpperCase() || 'TXT')}</td>
     <td>${escapeHtml(batch.date)}</td>
-    <td><span class="delivery-badge ${escapeHtml(batch.delivery)}">${escapeHtml(batch.delivery.replace('_', ' '))}</span></td>
+    <td><span class="delivery-badge ${escapeHtml(batch.delivery)}" title="${escapeHtml(batch.deliveryError || batch.delivery)}">${escapeHtml(batch.delivery.replace('_', ' '))}${batch.deliveryError ? ` · ${escapeHtml(batch.deliveryError)}` : ''}</span></td>
   </tr>`).join('');
 }
 
@@ -166,13 +166,19 @@ async function handleSubmit(event) {
     const payload = await response.json();
     stopProgress();
     if (!response.ok || !payload.ok) {
+      if (payload.error?.field) {
+        setProgress(0);
+        setStepState('ready', 'error');
+        setStatus('error', 'Check your input.', payload.error.message || 'Correct the highlighted value and try again.');
+        showFieldError(payload.error.field, payload.error.message);
+        return;
+      }
       const fileReady = offerDownload(payload.download);
-      setProgress(100);
-      setStepState('delivery', 'error');
-      document.querySelector('#generation-detail').textContent = fileReady ? `${formatCount(payload.batch?.count || count)} entries ready to download` : 'Generation could not be completed';
-      setStatus('error', fileReady ? `${formatLabels[format]} ready; Telegram delivery failed.` : 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
-      document.querySelector('#delivery-detail').textContent = payload.error?.code === 'telegram_not_configured' ? 'Telegram setup required' : 'Upload failed';
-      if (payload.error?.field) showFieldError(payload.error.field, payload.error.message);
+      setProgress(fileReady ? 80 : 35);
+      setStepState(fileReady ? 'delivery' : 'generating', 'error');
+      document.querySelector('#generation-detail').textContent = fileReady ? `${formatCount(payload.batch?.count || count)} entries ready to download` : 'File generation failed';
+      document.querySelector('#delivery-detail').textContent = fileReady ? (payload.error?.message || 'Telegram upload failed') : 'Telegram upload was not attempted';
+      setStatus('error', fileReady ? `${formatLabels[format]} ready; Telegram delivery failed.` : 'File generation failed.', payload.error?.message || 'The batch could not be completed.');
       await loadHistory();
       return;
     }
@@ -186,7 +192,9 @@ async function handleSubmit(event) {
   } catch {
     stopProgress();
     setStepState('delivery', 'error');
-    setStatus('error', 'Connection interrupted.', 'The server could not be reached. Check the deployment and try again.');
+    setProgress(75);
+    document.querySelector('#delivery-detail').textContent = 'Connection interrupted; delivery not confirmed';
+    setStatus('error', 'Delivery could not be confirmed.', 'The server connection ended unexpectedly. Do not assume the file was sent; check Telegram before retrying.');
   } finally {
     submitButton.disabled = false;
     submitLabel.textContent = 'Generate & Send to Telegram';
