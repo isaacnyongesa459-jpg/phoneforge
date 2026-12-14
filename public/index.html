@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#081321" />
+    <meta name="description" content="Generate exact phone-number batches and deliver them privately to Telegram." />
+    <title>PhoneForge — private batch dispatch</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="PhoneForge home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>Phone<span>Forge</span></span>
+        </a>
+        <div class="topbar-meta"><span class="live-dot"></span> Private delivery console</div>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <div class="hero-copy">
+            <p class="eyebrow">SEQUENTIAL BATCH DISPATCH <span>•</span> v1.0</p>
+            <h1 id="page-title">Batch numbers.<br /><em>Delivered on autopilot.</em></h1>
+            <p class="hero-lede">Set the first line, choose the range, and PhoneForge builds the exact TXT file your private Telegram chat is waiting for.</p>
+          </div>
+          <div class="hero-signal" aria-hidden="true">
+            <div class="signal-ring ring-one"></div>
+            <div class="signal-ring ring-two"></div>
+            <div class="signal-core"><span>PF</span></div>
+            <div class="signal-label label-a">FORMAT LOCKED</div>
+            <div class="signal-label label-b">DIRECT ROUTE</div>
+          </div>
+        </section>
+
+        <section class="mission-layout" aria-label="Generation workspace">
+          <div class="generator-panel panel">
+            <div class="panel-heading">
+              <div>
+                <p class="section-kicker">01 / BUILD YOUR RANGE</p>
+                <h2>Define the dispatch.</h2>
+              </div>
+              <span class="secure-chip"><span class="mini-lock">⌁</span> local validation</span>
+            </div>
+
+            <form id="generator-form" novalidate>
+              <div class="field-group">
+                <label for="start-number">Starting phone number</label>
+                <div class="input-shell number-shell">
+                  <span class="input-prefix">01</span>
+                  <input id="start-number" name="startNumber" type="text" inputmode="tel" autocomplete="off" placeholder="e.g. +254 72636360" aria-describedby="start-help start-error" required />
+                </div>
+                <p class="field-help" id="start-help">Keep the format you want repeated. Prefixes and leading zeroes stay locked.</p>
+                <p class="field-error" id="start-error" role="alert"></p>
+              </div>
+
+              <div class="field-group count-group">
+                <div class="label-row"><label for="entry-count">Number of entries</label><span class="format-hint">MAX 100,000</span></div>
+                <div class="count-control">
+                  <span class="input-prefix">02</span>
+                  <input id="entry-count" name="count" type="number" min="1" max="100000" step="1" value="10000" aria-describedby="count-help count-error" required />
+                  <span class="count-unit">LINES</span>
+                </div>
+                <p class="field-help" id="count-help">The starting number is line one of the requested total.</p>
+                <p class="field-error" id="count-error" role="alert"></p>
+              </div>
+
+              <details class="advanced-options">
+                <summary><span>Advanced access</span><span class="summary-note">optional deployment key</span></summary>
+                <div class="advanced-content">
+                  <label for="access-key">App access key</label>
+                  <input id="access-key" type="password" autocomplete="off" placeholder="Only needed when your deployment requires it" />
+                  <p class="field-help">If <code>APP_ACCESS_KEY</code> is set on Render, this value stays in this browser session and is sent as a request header.</p>
+                </div>
+              </details>
+
+              <div class="dispatch-preview" aria-live="polite">
+                <div class="preview-line"><span>RANGE PREVIEW</span><strong id="preview-range">Waiting for a starting number</strong></div>
+                <div class="preview-line"><span>OUTPUT</span><strong>TXT / one number per line</strong></div>
+              </div>
+
+              <button class="primary-button" id="submit-button" type="submit">
+                <span class="button-icon">↗</span><span id="submit-label">Generate &amp; Send to Telegram</span>
+              </button>
+              <p class="form-footnote"><span class="tiny-shield">◆</span> Your list is generated temporarily, transmitted directly, then removed.</p>
+            </form>
+          </div>
+
+          <aside class="status-panel panel" aria-labelledby="status-title">
+            <div class="panel-heading compact-heading">
+              <div>
+                <p class="section-kicker">02 / LIVE ROUTE</p>
+                <h2 id="status-title">Dispatch status</h2>
+              </div>
+              <span class="status-pip idle" id="overall-pip" aria-label="Idle"></span>
+            </div>
+
+            <div class="route-rail" id="route-rail">
+              <div class="route-step active" data-step="ready">
+                <span class="step-pip">01</span>
+                <div><strong>Ready to build</strong><small id="ready-detail">Waiting for your range</small></div>
+              </div>
+              <div class="rail-line"></div>
+              <div class="route-step" data-step="generating">
+                <span class="step-pip">02</span>
+                <div><strong>Generate TXT file</strong><small id="generation-detail">Not started</small></div>
+              </div>
+              <div class="rail-line"></div>
+              <div class="route-step" data-step="delivery">
+                <span class="step-pip">03</span>
+                <div><strong>Private Telegram delivery</strong><small id="delivery-detail">Not started</small></div>
+              </div>
+            </div>
+
+            <div class="progress-wrap">
+              <div class="progress-label"><span>WORKFLOW PROGRESS</span><strong id="progress-value">0%</strong></div>
+              <div class="progress-track"><span id="progress-bar"></span></div>
+            </div>
+
+            <div class="status-message idle-message" id="status-message" aria-live="polite">
+              <span class="message-mark">✦</span>
+              <p><strong>Standing by.</strong><br />Your next batch will appear here.</p>
+            </div>
+          </aside>
+        </section>
+
+        <section class="history-section" aria-labelledby="history-title">
+          <div class="history-heading">
+            <div><p class="section-kicker">03 / DISPATCH LOG</p><h2 id="history-title">Recent batches</h2></div>
+            <span class="history-note">Metadata only · no number lists retained</span>
+          </div>
+          <div class="history-table-wrap">
+            <table>
+              <thead><tr><th>Batch</th><th>Range</th><th>Entries</th><th>Generated</th><th>Delivery</th></tr></thead>
+              <tbody id="history-body"><tr class="empty-row"><td colspan="5"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer"><span>PHONEFORGE / PRIVATE BY DESIGN</span><span>Exact counts. Clean handoffs.</span></footer>
+    </div>
+  </body>
+</html>

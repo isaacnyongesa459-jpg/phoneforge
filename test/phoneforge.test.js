@@ -1,0 +1,91 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { createSequence, ValidationError } = require('../src/numberGenerator');
+const { sendDocument, TelegramDeliveryError } = require('../src/telegram');
+
+const tempFile = path.join(__dirname, 'telegram-fixture.txt');
+
+test('generates the requested count including the starting number', () => {
+  const result = createSequence('72636360', 10_000);
+  assert.equal(result.count, 10_000);
+  assert.equal(result.numbers.length, 10_000);
+  assert.equal(result.start, '72636360');
+  assert.equal(result.end, '72646359');
+  assert.equal(new Set(result.numbers).size, 10_000);
+});
+
+test('preserves country-code and separator formatting while incrementing the final group', () => {
+  const result = createSequence('+254 72636360', 3);
+  assert.deepEqual(result.numbers, ['+254 72636360', '+254 72636361', '+254 72636362']);
+});
+
+test('preserves leading zeroes and formatted prefixes', () => {
+  const result = createSequence('072-636-360', 3);
+  assert.deepEqual(result.numbers, ['072-636-360', '072-636-361', '072-636-362']);
+});
+
+test('rejects malformed input and invalid quantities', () => {
+  assert.throws(() => createSequence('7263ABC0', 2), ValidationError);
+  assert.throws(() => createSequence('72636360', 0), ValidationError);
+  assert.throws(() => createSequence('72636360', 100_001), ValidationError);
+});
+
+test('rejects a batch that would overflow the preserved numeric group', () => {
+  assert.throws(() => createSequence('999', 2), /change the starting number format/);
+});
+
+test('sends a TXT document with a Telegram-compatible multipart request', async (t) => {
+  await fs.writeFile(tempFile, '72636360\n72636361', 'utf8');
+  t.after(() => fs.rm(tempFile, { force: true }));
+
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    requests.push({ method: request.method, url: request.url, contentType: request.headers['content-type'] });
+    request.resume();
+    request.on('end', () => {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ ok: true, result: { message_id: 42 } }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  t.after(() => server.close());
+
+  const result = await sendDocument({
+    filePath: tempFile,
+    filename: 'phone_numbers_test.txt',
+    caption: 'PhoneForge test batch',
+    token: '123:TEST',
+    chatId: '987654',
+    apiBaseUrl: `http://127.0.0.1:${address.port}`,
+  });
+
+  assert.deepEqual(result, { messageId: 42, delivered: true });
+  assert.equal(requests[0].method, 'POST');
+  assert.equal(requests[0].url, '/bot123:TEST/sendDocument');
+  assert.match(requests[0].contentType, /^multipart\/form-data;/);
+});
+
+test('returns a safe error when Telegram rejects the upload', async (t) => {
+  await fs.writeFile(tempFile, 'one', 'utf8');
+  t.after(() => fs.rm(tempFile, { force: true }));
+  const server = http.createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      response.statusCode = 400;
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ ok: false, description: 'sensitive provider detail' }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  t.after(() => server.close());
+
+  await assert.rejects(
+    sendDocument({ filePath: tempFile, filename: 'x.txt', caption: 'x', token: 'secret-token', chatId: 'private-chat', apiBaseUrl: `http://127.0.0.1:${address.port}` }),
+    (error) => error instanceof TelegramDeliveryError && error.code === 'telegram_rejected' && !error.message.includes('secret-token') && !error.message.includes('sensitive provider detail'),
+  );
+});

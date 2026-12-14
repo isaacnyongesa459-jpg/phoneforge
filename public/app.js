@@ -1,0 +1,172 @@
+const form = document.querySelector('#generator-form');
+const startInput = document.querySelector('#start-number');
+const countInput = document.querySelector('#entry-count');
+const accessInput = document.querySelector('#access-key');
+const submitButton = document.querySelector('#submit-button');
+const submitLabel = document.querySelector('#submit-label');
+const previewRange = document.querySelector('#preview-range');
+const progressBar = document.querySelector('#progress-bar');
+const progressValue = document.querySelector('#progress-value');
+const overallPip = document.querySelector('#overall-pip');
+const statusMessage = document.querySelector('#status-message');
+const historyBody = document.querySelector('#history-body');
+const steps = [...document.querySelectorAll('.route-step')];
+const startError = document.querySelector('#start-error');
+const countError = document.querySelector('#count-error');
+let progressTimer;
+
+const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[character]));
+
+function headers() {
+  const result = { 'Content-Type': 'application/json' };
+  if (accessInput.value.trim()) result['x-app-access-key'] = accessInput.value.trim();
+  return result;
+}
+
+function formatCount(value) {
+  return Number(value).toLocaleString();
+}
+
+function setProgress(value) {
+  progressBar.style.width = `${value}%`;
+  progressValue.textContent = `${value}%`;
+}
+
+function clearErrors() {
+  startInput.classList.remove('invalid');
+  countInput.classList.remove('invalid');
+  startError.textContent = '';
+  countError.textContent = '';
+}
+
+function showFieldError(field, message) {
+  const target = field === 'count' ? countInput : startInput;
+  const error = field === 'count' ? countError : startError;
+  target.classList.add('invalid');
+  error.textContent = message;
+  target.focus();
+}
+
+function setStepState(current, state = 'active') {
+  steps.forEach((step) => {
+    const stepName = step.dataset.step;
+    step.classList.remove('active', 'current', 'complete', 'error');
+    if (state === 'error' && stepName === current) step.classList.add('error');
+    else if (stepName === current) step.classList.add(state === 'complete' ? 'complete' : 'current');
+    else if (['ready', 'generating', 'delivery'].indexOf(stepName) < ['ready', 'generating', 'delivery'].indexOf(current)) step.classList.add('complete');
+  });
+}
+
+function setStatus(kind, title, detail) {
+  statusMessage.className = `status-message ${kind}`;
+  statusMessage.innerHTML = `<span class="message-mark">${kind === 'error' ? '!' : kind === 'success' ? '✓' : '✦'}</span><p><strong>${escapeHtml(title)}</strong><br />${escapeHtml(detail)}</p>`;
+  overallPip.className = `status-pip ${kind === 'success' ? 'success' : kind === 'error' ? 'error' : kind === 'working' ? 'active' : 'idle'}`;
+}
+
+function updatePreview() {
+  const start = startInput.value.trim();
+  const count = Number(countInput.value || 10000);
+  if (!start) {
+    previewRange.textContent = 'Waiting for a starting number';
+    return;
+  }
+  previewRange.textContent = `${start}  →  ${formatCount(count)} entries`;
+}
+
+function startProgress() {
+  const phases = [
+    [12, 'ready', 'Range accepted', 'current'],
+    [39, 'generating', 'Building exact TXT file', 'current'],
+    [72, 'generating', 'Checking first and last lines', 'current'],
+    [88, 'delivery', 'Uploading to private chat', 'current'],
+  ];
+  let index = 0;
+  const apply = () => {
+    const [value, step, detail, state] = phases[Math.min(index, phases.length - 1)];
+    setProgress(value);
+    setStepState(step, state);
+    if (step === 'generating') document.querySelector('#generation-detail').textContent = detail;
+    if (step === 'delivery') document.querySelector('#delivery-detail').textContent = detail;
+    index += 1;
+  };
+  apply();
+  progressTimer = window.setInterval(apply, 700);
+}
+
+function stopProgress() {
+  window.clearInterval(progressTimer);
+  progressTimer = undefined;
+}
+
+function renderHistory(history) {
+  if (!history.length) {
+    historyBody.innerHTML = '<tr class="empty-row"><td colspan="5"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr>';
+    return;
+  }
+  historyBody.innerHTML = history.map((batch) => `<tr>
+    <td>${escapeHtml(batch.batchId)}</td>
+    <td>${escapeHtml(batch.start)} → ${escapeHtml(batch.end)}</td>
+    <td>${formatCount(batch.count)}</td>
+    <td>${escapeHtml(batch.date)}</td>
+    <td><span class="delivery-badge ${escapeHtml(batch.delivery)}">${escapeHtml(batch.delivery.replace('_', ' '))}</span></td>
+  </tr>`).join('');
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch('/api/history', { headers: accessInput.value.trim() ? { 'x-app-access-key': accessInput.value.trim() } : {} });
+    const payload = await response.json();
+    if (response.ok && payload.ok) renderHistory(payload.history);
+  } catch {
+    // The generator still works if history is temporarily unavailable.
+  }
+}
+
+async function handleSubmit(event) {
+  event.preventDefault();
+  clearErrors();
+  const startNumber = startInput.value.trim();
+  const count = Number(countInput.value);
+  if (!startNumber) return showFieldError('startNumber', 'Enter the first number in the range.');
+  if (!Number.isInteger(count) || count < 1 || count > 100000) return showFieldError('count', 'Use a whole number from 1 to 100,000.');
+
+  submitButton.disabled = true;
+  submitLabel.textContent = 'Generating and sending…';
+  setStatus('working', 'Route active.', 'Creating the temporary file and preparing the private upload.');
+  startProgress();
+
+  try {
+    const response = await fetch('/api/generate', { method: 'POST', headers: headers(), body: JSON.stringify({ startNumber, count }) });
+    const payload = await response.json();
+    stopProgress();
+    if (!response.ok || !payload.ok) {
+      setProgress(100);
+      setStepState('delivery', 'error');
+      setStatus('error', 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
+      document.querySelector('#delivery-detail').textContent = payload.error?.code === 'telegram_not_configured' ? 'Telegram setup required' : 'Upload failed';
+      if (payload.error?.field) showFieldError(payload.error.field, payload.error.message);
+      await loadHistory();
+      return;
+    }
+    setProgress(100);
+    setStepState('delivery', 'complete');
+    document.querySelector('#generation-detail').textContent = `${formatCount(payload.batch.count)} lines verified`;
+    document.querySelector('#delivery-detail').textContent = 'File received in private chat';
+    setStatus('success', 'Delivered successfully.', `${payload.batch.filename} is now in your private Telegram chat.`);
+    await loadHistory();
+  } catch {
+    stopProgress();
+    setStepState('delivery', 'error');
+    setStatus('error', 'Connection interrupted.', 'The server could not be reached. Check the deployment and try again.');
+  } finally {
+    submitButton.disabled = false;
+    submitLabel.textContent = 'Generate & Send to Telegram';
+  }
+}
+
+startInput.addEventListener('input', updatePreview);
+countInput.addEventListener('input', updatePreview);
+form.addEventListener('submit', handleSubmit);
+accessInput.addEventListener('change', loadHistory);
+updatePreview();
+loadHistory();

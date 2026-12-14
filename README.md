@@ -1,0 +1,43 @@
+# PhoneForge
+
+PhoneForge is a Node.js and Express utility for generating exact sequential phone-number batches and delivering the resulting TXT file directly to a private Telegram chat. It does not store number lists or require a database.
+
+## Run locally
+
+Use Node.js 20 or newer. Install dependencies and run the checks:
+
+```bash
+corepack enable
+pnpm install
+pnpm test
+pnpm start
+```
+
+Open `http://localhost:3000`. The interface defaults to 10,000 entries and accepts digits with optional `+`, spaces, parentheses, hyphens, and leading zeroes. For a formatted value with multiple numeric groups, the final group increments while the prefix groups remain fixed.
+
+## Telegram setup
+
+1. Open Telegram and search for `@BotFather`.
+2. Send `/newbot`, choose a display name, and choose a username ending in `bot`.
+3. BotFather returns a bot token. Store it only as the Render environment variable `TELEGRAM_BOT_TOKEN`.
+4. Open the new bot's private chat and send it `/start` (the bot cannot deliver to a private chat until the chat has been started).
+5. To obtain the private chat ID, use a temporary browser request to `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` after sending `/start`, then read `message.chat.id`. Do not commit or share the token. Delete or rotate the token if it is ever exposed.
+6. Store that numeric ID as the Render environment variable `TELEGRAM_CHAT_ID`.
+7. Optionally set `APP_ACCESS_KEY` in Render to protect generation and history endpoints. If set, enter the same value under PhoneForge's **Advanced access** section; it is sent in an `x-app-access-key` header and is not displayed after entry.
+
+The application uses `sendDocument` and captions each upload with the start, end, total count, and UTC date. It removes its temporary TXT file after every attempt.
+
+## Render deployment
+
+Create a new Render Web Service from the private repository and use:
+
+- Build command: `corepack enable && pnpm install --frozen-lockfile`
+- Start command: `pnpm start`
+- Health check path: `/api/health`
+- Environment variables: `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and optional `APP_ACCESS_KEY`
+
+`render.yaml` contains the same service declaration. Never put real credentials in `.env`, source files, the frontend bundle, logs, or GitHub. The app listens on Render's `PORT` and binds to `0.0.0.0`.
+
+## Verification
+
+The automated suite covers the 10,000-entry example, exact counts, first and last values, formatting and leading zeroes, invalid input, overflow, multipart upload shape, and safe Telegram error handling. A real delivery test is deliberately not claimed until valid Render secrets are configured and a file is observed in the private Telegram chat. Run one small batch such as `72636360` with `3` entries first, then repeat with `10,000` entries.
