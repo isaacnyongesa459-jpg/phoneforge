@@ -24,7 +24,7 @@
           <div class="hero-copy">
             <p class="eyebrow">SEQUENTIAL BATCH DISPATCH <span>•</span> v1.0</p>
             <h1 id="page-title">Batch numbers.<br /><em>Delivered on autopilot.</em></h1>
-            <p class="hero-lede">Set the first line, choose the range, and PhoneForge builds the exact TXT file your private Telegram chat is waiting for.</p>
+          <p class="hero-lede">Enter a starting number and exact quantity. Generate your TXT file, download it, and send a copy to your private Telegram chat.</p>
           </div>
           <div class="hero-signal" aria-hidden="true">
             <div class="signal-ring ring-one"></div>
@@ -52,7 +52,7 @@
                   <span class="input-prefix">01</span>
                   <input id="start-number" name="startNumber" type="text" inputmode="tel" autocomplete="off" placeholder="e.g. +254 72636360" aria-describedby="start-help start-error" required />
                 </div>
-                <p class="field-help" id="start-help">Keep the format you want repeated. Prefixes and leading zeroes stay locked.</p>
+                <p class="field-help" id="start-help">Type the first number. Prefixes, separators, and leading zeroes stay locked.</p>
                 <p class="field-error" id="start-error" role="alert"></p>
               </div>
 
@@ -63,7 +63,7 @@
                   <input id="entry-count" name="count" type="number" min="1" max="100000" step="1" value="10000" aria-describedby="count-help count-error" required />
                   <span class="count-unit">LINES</span>
                 </div>
-                <p class="field-help" id="count-help">The starting number is line one of the requested total.</p>
+                <p class="field-help" id="count-help">Choose exactly how many lines to put in the TXT file, including the starting number.</p>
                 <p class="field-error" id="count-error" role="alert"></p>
               </div>
 
@@ -84,7 +84,8 @@
               <button class="primary-button" id="submit-button" type="submit">
                 <span class="button-icon">↗</span><span id="submit-label">Generate &amp; Send to Telegram</span>
               </button>
-              <p class="form-footnote"><span class="tiny-shield">◆</span> Your list is generated temporarily, transmitted directly, then removed.</p>
+              <a class="download-button" id="download-link" href="#" hidden>Download TXT file</a>
+              <p class="form-footnote"><span class="tiny-shield">◆</span> Your file is prepared for download; Telegram delivery is attempted automatically.</p>
             </form>
           </div>
 

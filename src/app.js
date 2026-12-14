@@ -114,6 +114,8 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
     return res.status(400).json({ ok: false, error: { code: 'invalid_input', message: 'Check the starting number and quantity, then try again.' } });
   }
 
+  const fileContents = sequence.numbers.join('\n');
+
   const batchId = makeBatchId();
   const filename = `phone_numbers_${utcDate()}_${batchId}.txt`;
   const tempPath = path.join(tempDirectory, `${batchId}.txt`);
@@ -130,7 +132,7 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
 
   try {
     await fs.mkdir(tempDirectory, { recursive: true });
-    await fs.writeFile(tempPath, sequence.numbers.join('\n'), { encoding: 'utf8', mode: 0o600 });
+    await fs.writeFile(tempPath, fileContents, { encoding: 'utf8', mode: 0o600 });
     await sendDocument({ filePath: tempPath, filename, caption: captionFor(batch) });
     batch.delivery = 'sent';
     batch.durationMs = Date.now() - startedAt;
@@ -138,6 +140,7 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
     return res.json({
       ok: true,
       batch: safeBatchMetadata(batch),
+      download: { filename, contents: fileContents },
       statuses: { generation: 'complete', delivery: 'sent' },
       message: 'The TXT file was delivered to your private Telegram chat.',
     });
@@ -152,6 +155,7 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
       ok: false,
       error: { code, message },
       batch: safeBatchMetadata(batch),
+      download: { filename, contents: fileContents },
       statuses: { generation: 'complete', delivery: 'failed' },
     });
   } finally {

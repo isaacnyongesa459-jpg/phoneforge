@@ -4,6 +4,7 @@ const countInput = document.querySelector('#entry-count');
 const accessInput = document.querySelector('#access-key');
 const submitButton = document.querySelector('#submit-button');
 const submitLabel = document.querySelector('#submit-label');
+const downloadLink = document.querySelector('#download-link');
 const previewRange = document.querySelector('#preview-range');
 const progressBar = document.querySelector('#progress-bar');
 const progressValue = document.querySelector('#progress-value');
@@ -14,6 +15,7 @@ const steps = [...document.querySelectorAll('.route-step')];
 const startError = document.querySelector('#start-error');
 const countError = document.querySelector('#count-error');
 let progressTimer;
+let downloadObjectUrl;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[character]));
 
@@ -98,6 +100,16 @@ function stopProgress() {
   progressTimer = undefined;
 }
 
+function offerDownload(download) {
+  if (!download || typeof download.contents !== 'string' || !download.filename) return false;
+  if (downloadObjectUrl) URL.revokeObjectURL(downloadObjectUrl);
+  downloadObjectUrl = URL.createObjectURL(new Blob([download.contents], { type: 'text/plain;charset=utf-8' }));
+  downloadLink.href = downloadObjectUrl;
+  downloadLink.download = download.filename;
+  downloadLink.hidden = false;
+  return true;
+}
+
 function renderHistory(history) {
   if (!history.length) {
     historyBody.innerHTML = '<tr class="empty-row"><td colspan="5"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr>';
@@ -140,19 +152,22 @@ async function handleSubmit(event) {
     const payload = await response.json();
     stopProgress();
     if (!response.ok || !payload.ok) {
+      const fileReady = offerDownload(payload.download);
       setProgress(100);
       setStepState('delivery', 'error');
-      setStatus('error', 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
+      document.querySelector('#generation-detail').textContent = fileReady ? `${formatCount(payload.batch?.count || count)} lines ready to download` : 'Generation could not be completed';
+      setStatus('error', fileReady ? 'TXT ready; Telegram delivery failed.' : 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
       document.querySelector('#delivery-detail').textContent = payload.error?.code === 'telegram_not_configured' ? 'Telegram setup required' : 'Upload failed';
       if (payload.error?.field) showFieldError(payload.error.field, payload.error.message);
       await loadHistory();
       return;
     }
+    offerDownload(payload.download);
     setProgress(100);
     setStepState('delivery', 'complete');
-    document.querySelector('#generation-detail').textContent = `${formatCount(payload.batch.count)} lines verified`;
+    document.querySelector('#generation-detail').textContent = `${formatCount(payload.batch.count)} lines ready to download`;
     document.querySelector('#delivery-detail').textContent = 'File received in private chat';
-    setStatus('success', 'Delivered successfully.', `${payload.batch.filename} is now in your private Telegram chat.`);
+    setStatus('success', 'TXT generated and delivered.', 'Click Download TXT file to save a local copy; the file was also sent to your private Telegram chat.');
     await loadHistory();
   } catch {
     stopProgress();

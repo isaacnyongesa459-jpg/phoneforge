@@ -89,3 +89,50 @@ test('returns a safe error when Telegram rejects the upload', async (t) => {
     (error) => error instanceof TelegramDeliveryError && error.code === 'telegram_rejected' && !error.message.includes('secret-token') && !error.message.includes('sensitive provider detail'),
   );
 });
+
+test('returns the generated TXT for download even when Telegram delivery fails', async (t) => {
+  const previous = Object.fromEntries(['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_API_BASE_URL', 'APP_ACCESS_KEY'].map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const telegramServer = http.createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      response.statusCode = 400;
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ ok: false, description: 'test rejection' }));
+    });
+  });
+  await new Promise((resolve) => telegramServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => telegramServer.close());
+
+  const telegramAddress = telegramServer.address();
+  process.env.TELEGRAM_BOT_TOKEN = '123:TEST';
+  process.env.TELEGRAM_CHAT_ID = '987654';
+  process.env.TELEGRAM_API_BASE_URL = `http://127.0.0.1:${telegramAddress.port}`;
+  delete process.env.APP_ACCESS_KEY;
+
+  const { app } = require('../src/app');
+  const appServer = http.createServer(app);
+  await new Promise((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => appServer.close());
+
+  const appAddress = appServer.address();
+  const response = await fetch(`http://127.0.0.1:${appAddress.port}/api/generate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ startNumber: '72636360', count: 3 }),
+  });
+  const payload = await response.json();
+
+  assert.equal(response.status, 502);
+  assert.equal(payload.ok, false);
+  assert.equal(payload.statuses.generation, 'complete');
+  assert.equal(payload.statuses.delivery, 'failed');
+  assert.equal(payload.download.filename, payload.batch.filename);
+  assert.equal(payload.download.contents, '72636360\n72636361\n72636362');
+});
