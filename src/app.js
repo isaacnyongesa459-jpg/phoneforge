@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const express = require('express');
 const { createSequence, DEFAULT_COUNT, MAX_COUNT, ValidationError, validateCount, validateStartNumber } = require('./numberGenerator');
+const { buildFile, validateFormat } = require('./fileFormats');
 const { configuredTelegram, sendDocument, TelegramDeliveryError } = require('./telegram');
 
 const app = express();
@@ -78,6 +79,7 @@ function safeBatchMetadata(batch) {
   return {
     batchId: batch.batchId,
     filename: batch.filename,
+    format: batch.format,
     start: batch.start,
     end: batch.end,
     count: batch.count,
@@ -103,9 +105,11 @@ app.get('/api/history', requireAccessKey, (req, res) => {
 app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
   const startedAt = Date.now();
   let sequence;
+  let format;
   try {
     const startNumber = validateStartNumber(req.body?.startNumber);
     const count = validateCount(req.body?.count ?? DEFAULT_COUNT);
+    format = validateFormat(req.body?.format);
     sequence = createSequence(startNumber, count);
   } catch (error) {
     if (error instanceof ValidationError) {
@@ -114,14 +118,13 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
     return res.status(400).json({ ok: false, error: { code: 'invalid_input', message: 'Check the starting number and quantity, then try again.' } });
   }
 
-  const fileContents = sequence.numbers.join('\n');
-
   const batchId = makeBatchId();
-  const filename = `phone_numbers_${utcDate()}_${batchId}.txt`;
-  const tempPath = path.join(tempDirectory, `${batchId}.txt`);
+  const filename = `phone_numbers_${utcDate()}_${batchId}.${format}`;
+  const tempPath = path.join(tempDirectory, `${batchId}.${format}`);
   const batch = {
     batchId,
     filename,
+    format,
     start: sequence.start,
     end: sequence.end,
     count: sequence.count,
@@ -130,19 +133,24 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
     durationMs: 0,
   };
 
+  let fileBuffer;
+  let mimeType;
   try {
+    const generatedFile = await buildFile(sequence.numbers, format);
+    fileBuffer = generatedFile.buffer;
+    mimeType = generatedFile.mimeType;
     await fs.mkdir(tempDirectory, { recursive: true });
-    await fs.writeFile(tempPath, fileContents, { encoding: 'utf8', mode: 0o600 });
-    await sendDocument({ filePath: tempPath, filename, caption: captionFor(batch) });
+    await fs.writeFile(tempPath, fileBuffer, { mode: 0o600 });
+    await sendDocument({ filePath: tempPath, filename, caption: captionFor(batch), mimeType });
     batch.delivery = 'sent';
     batch.durationMs = Date.now() - startedAt;
     addHistory(batch);
     return res.json({
       ok: true,
       batch: safeBatchMetadata(batch),
-      download: { filename, contents: fileContents },
+      download: { filename, mimeType, data: fileBuffer.toString('base64') },
       statuses: { generation: 'complete', delivery: 'sent' },
-      message: 'The TXT file was delivered to your private Telegram chat.',
+      message: `The ${format.toUpperCase()} file was delivered to your private Telegram chat.`,
     });
   } catch (error) {
     batch.delivery = error instanceof TelegramDeliveryError && error.code === 'telegram_not_configured' ? 'not_configured' : 'failed';
@@ -155,7 +163,7 @@ app.post('/api/generate', requireAccessKey, rateLimit, async (req, res) => {
       ok: false,
       error: { code, message },
       batch: safeBatchMetadata(batch),
-      download: { filename, contents: fileContents },
+      download: fileBuffer ? { filename, mimeType, data: fileBuffer.toString('base64') } : null,
       statuses: { generation: 'complete', delivery: 'failed' },
     });
   } finally {

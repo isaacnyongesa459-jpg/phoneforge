@@ -12,7 +12,7 @@ function configuredTelegram() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
 }
 
-async function sendDocument({ filePath, filename, caption, token = process.env.TELEGRAM_BOT_TOKEN, chatId = process.env.TELEGRAM_CHAT_ID, apiBaseUrl = process.env.TELEGRAM_API_BASE_URL || 'https://api.telegram.org', fetchImpl = fetch }) {
+async function sendDocument({ filePath, filename, caption, mimeType = 'text/plain', token = process.env.TELEGRAM_BOT_TOKEN, chatId = process.env.TELEGRAM_CHAT_ID, apiBaseUrl = process.env.TELEGRAM_API_BASE_URL || 'https://api.telegram.org', fetchImpl = fetch }) {
   if (!token || !chatId) {
     throw new TelegramDeliveryError('Telegram delivery is not configured yet. Add the bot token and private chat ID in the deployment environment.', 'telegram_not_configured');
   }
@@ -27,7 +27,7 @@ async function sendDocument({ filePath, filename, caption, token = process.env.T
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append('caption', caption);
-  form.append('document', new Blob([file], { type: 'text/plain' }), filename);
+  form.append('document', new Blob([file], { type: mimeType }), filename);
 
   let response;
   try {

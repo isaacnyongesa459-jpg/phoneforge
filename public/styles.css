@@ -91,3 +91,8 @@ input.invalid { border-color: var(--red) !important; }.advanced-options { border
 .download-button:hover { background: rgba(115, 241, 197, .08); border-color: var(--mint); }
 .download-button:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
 .download-button[hidden] { display: none; }
+
+.format-control { display: flex; min-height: 59px; align-items: center; border: 1px solid var(--line-bright); background: rgba(5, 17, 29, .46); border-radius: 11px; transition: border-color .16s ease, box-shadow .16s ease; }
+.format-control:focus-within { border-color: var(--mint); box-shadow: 0 0 0 3px rgba(115, 241, 197, .08); }
+.format-control select { width: 100%; min-width: 0; min-height: 57px; padding: 0 16px; border: 0; outline: 0; appearance: none; background: transparent; color: var(--paper); font: 13px var(--sans); cursor: pointer; }
+.format-control option { color: var(--paper); background: var(--panel-strong); }

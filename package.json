@@ -9,13 +9,14 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/app.js && node --check src/numberGenerator.js && node --check src/telegram.js && node --check public/app.js"
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/numberGenerator.js && node --check src/fileFormats.js && node --check src/telegram.js && node --check public/app.js"
   },
   "engines": {
     "node": ">=20"
   },
   "packageManager": "pnpm@10.12.4",
   "dependencies": {
+    "exceljs": "^4.4.0",
     "express": "4.21.2"
   }
 }

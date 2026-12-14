@@ -1,11 +1,13 @@
 const form = document.querySelector('#generator-form');
 const startInput = document.querySelector('#start-number');
 const countInput = document.querySelector('#entry-count');
+const formatInput = document.querySelector('#file-format');
 const accessInput = document.querySelector('#access-key');
 const submitButton = document.querySelector('#submit-button');
 const submitLabel = document.querySelector('#submit-label');
 const downloadLink = document.querySelector('#download-link');
 const previewRange = document.querySelector('#preview-range');
+const previewFormat = document.querySelector('#preview-format');
 const progressBar = document.querySelector('#progress-bar');
 const progressValue = document.querySelector('#progress-value');
 const overallPip = document.querySelector('#overall-pip');
@@ -16,6 +18,8 @@ const startError = document.querySelector('#start-error');
 const countError = document.querySelector('#count-error');
 let progressTimer;
 let downloadObjectUrl;
+const formatLabels = { txt: 'TXT', csv: 'CSV', xlsx: 'Excel (.xlsx)' };
+const formatDescriptions = { txt: 'one number per line', csv: 'one phone_number column', xlsx: 'Excel workbook' };
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[character]));
 
@@ -68,6 +72,7 @@ function setStatus(kind, title, detail) {
 function updatePreview() {
   const start = startInput.value.trim();
   const count = Number(countInput.value || 10000);
+  previewFormat.textContent = `${formatLabels[formatInput.value]} / ${formatDescriptions[formatInput.value]}`;
   if (!start) {
     previewRange.textContent = 'Waiting for a starting number';
     return;
@@ -78,7 +83,7 @@ function updatePreview() {
 function startProgress() {
   const phases = [
     [12, 'ready', 'Range accepted', 'current'],
-    [39, 'generating', 'Building exact TXT file', 'current'],
+    [39, 'generating', 'Building selected file format', 'current'],
     [72, 'generating', 'Checking first and last lines', 'current'],
     [88, 'delivery', 'Uploading to private chat', 'current'],
   ];
@@ -101,24 +106,29 @@ function stopProgress() {
 }
 
 function offerDownload(download) {
-  if (!download || typeof download.contents !== 'string' || !download.filename) return false;
+  if (!download || typeof download.data !== 'string' || !download.filename) return false;
   if (downloadObjectUrl) URL.revokeObjectURL(downloadObjectUrl);
-  downloadObjectUrl = URL.createObjectURL(new Blob([download.contents], { type: 'text/plain;charset=utf-8' }));
+  const binary = atob(download.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  downloadObjectUrl = URL.createObjectURL(new Blob([bytes], { type: download.mimeType || 'application/octet-stream' }));
   downloadLink.href = downloadObjectUrl;
   downloadLink.download = download.filename;
+  downloadLink.textContent = `Download ${formatLabels[formatInput.value]} file`;
   downloadLink.hidden = false;
   return true;
 }
 
 function renderHistory(history) {
   if (!history.length) {
-    historyBody.innerHTML = '<tr class="empty-row"><td colspan="5"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr>';
+    historyBody.innerHTML = '<tr class="empty-row"><td colspan="6"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr>';
     return;
   }
   historyBody.innerHTML = history.map((batch) => `<tr>
     <td>${escapeHtml(batch.batchId)}</td>
     <td>${escapeHtml(batch.start)} → ${escapeHtml(batch.end)}</td>
     <td>${formatCount(batch.count)}</td>
+    <td>${escapeHtml(formatLabels[batch.format] || batch.format?.toUpperCase() || 'TXT')}</td>
     <td>${escapeHtml(batch.date)}</td>
     <td><span class="delivery-badge ${escapeHtml(batch.delivery)}">${escapeHtml(batch.delivery.replace('_', ' '))}</span></td>
   </tr>`).join('');
@@ -139,24 +149,28 @@ async function handleSubmit(event) {
   clearErrors();
   const startNumber = startInput.value.trim();
   const count = Number(countInput.value);
+  const format = formatInput.value;
   if (!startNumber) return showFieldError('startNumber', 'Enter the first number in the range.');
   if (!Number.isInteger(count) || count < 1 || count > 100000) return showFieldError('count', 'Use a whole number from 1 to 100,000.');
 
+  downloadLink.hidden = true;
+  if (downloadObjectUrl) URL.revokeObjectURL(downloadObjectUrl);
+  downloadObjectUrl = undefined;
   submitButton.disabled = true;
   submitLabel.textContent = 'Generating and sending…';
   setStatus('working', 'Route active.', 'Creating the temporary file and preparing the private upload.');
   startProgress();
 
   try {
-    const response = await fetch('/api/generate', { method: 'POST', headers: headers(), body: JSON.stringify({ startNumber, count }) });
+    const response = await fetch('/api/generate', { method: 'POST', headers: headers(), body: JSON.stringify({ startNumber, count, format }) });
     const payload = await response.json();
     stopProgress();
     if (!response.ok || !payload.ok) {
       const fileReady = offerDownload(payload.download);
       setProgress(100);
       setStepState('delivery', 'error');
-      document.querySelector('#generation-detail').textContent = fileReady ? `${formatCount(payload.batch?.count || count)} lines ready to download` : 'Generation could not be completed';
-      setStatus('error', fileReady ? 'TXT ready; Telegram delivery failed.' : 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
+      document.querySelector('#generation-detail').textContent = fileReady ? `${formatCount(payload.batch?.count || count)} entries ready to download` : 'Generation could not be completed';
+      setStatus('error', fileReady ? `${formatLabels[format]} ready; Telegram delivery failed.` : 'Delivery needs attention.', payload.error?.message || 'The batch could not be delivered.');
       document.querySelector('#delivery-detail').textContent = payload.error?.code === 'telegram_not_configured' ? 'Telegram setup required' : 'Upload failed';
       if (payload.error?.field) showFieldError(payload.error.field, payload.error.message);
       await loadHistory();
@@ -165,9 +179,9 @@ async function handleSubmit(event) {
     offerDownload(payload.download);
     setProgress(100);
     setStepState('delivery', 'complete');
-    document.querySelector('#generation-detail').textContent = `${formatCount(payload.batch.count)} lines ready to download`;
+    document.querySelector('#generation-detail').textContent = `${formatCount(payload.batch.count)} entries ready to download`;
     document.querySelector('#delivery-detail').textContent = 'File received in private chat';
-    setStatus('success', 'TXT generated and delivered.', 'Click Download TXT file to save a local copy; the file was also sent to your private Telegram chat.');
+    setStatus('success', `${formatLabels[format]} generated and delivered.`, 'Click the download button to save a local copy; the selected file was also sent to your private Telegram chat.');
     await loadHistory();
   } catch {
     stopProgress();
@@ -181,6 +195,7 @@ async function handleSubmit(event) {
 
 startInput.addEventListener('input', updatePreview);
 countInput.addEventListener('input', updatePreview);
+formatInput.addEventListener('change', updatePreview);
 form.addEventListener('submit', handleSubmit);
 accessInput.addEventListener('change', loadHistory);
 updatePreview();

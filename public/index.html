@@ -24,7 +24,7 @@
           <div class="hero-copy">
             <p class="eyebrow">SEQUENTIAL BATCH DISPATCH <span>•</span> v1.0</p>
             <h1 id="page-title">Batch numbers.<br /><em>Delivered on autopilot.</em></h1>
-          <p class="hero-lede">Enter a starting number and exact quantity. Generate your TXT file, download it, and send a copy to your private Telegram chat.</p>
+          <p class="hero-lede">Enter a starting number and exact quantity. Choose TXT, CSV, or Excel, then download the file and send a copy to your private Telegram chat.</p>
           </div>
           <div class="hero-signal" aria-hidden="true">
             <div class="signal-ring ring-one"></div>
@@ -67,6 +67,19 @@
                 <p class="field-error" id="count-error" role="alert"></p>
               </div>
 
+              <div class="field-group format-group">
+                <label for="file-format">File format</label>
+                <div class="format-control">
+                  <span class="input-prefix">03</span>
+                  <select id="file-format" name="format" aria-label="Choose generated file format">
+                    <option value="txt">TXT — one number per line</option>
+                    <option value="csv">CSV — one phone_number column</option>
+                    <option value="xlsx">Excel workbook (.xlsx)</option>
+                  </select>
+                </div>
+                <p class="field-help" id="format-help">Excel saves each phone number as text to preserve leading zeroes and prefixes.</p>
+              </div>
+
               <details class="advanced-options">
                 <summary><span>Advanced access</span><span class="summary-note">optional deployment key</span></summary>
                 <div class="advanced-content">
@@ -78,13 +91,13 @@
 
               <div class="dispatch-preview" aria-live="polite">
                 <div class="preview-line"><span>RANGE PREVIEW</span><strong id="preview-range">Waiting for a starting number</strong></div>
-                <div class="preview-line"><span>OUTPUT</span><strong>TXT / one number per line</strong></div>
+                <div class="preview-line"><span>OUTPUT</span><strong id="preview-format">TXT / one number per line</strong></div>
               </div>
 
               <button class="primary-button" id="submit-button" type="submit">
                 <span class="button-icon">↗</span><span id="submit-label">Generate &amp; Send to Telegram</span>
               </button>
-              <a class="download-button" id="download-link" href="#" hidden>Download TXT file</a>
+              <a class="download-button" id="download-link" href="#" hidden>Download file</a>
               <p class="form-footnote"><span class="tiny-shield">◆</span> Your file is prepared for download; Telegram delivery is attempted automatically.</p>
             </form>
           </div>
@@ -106,7 +119,7 @@
               <div class="rail-line"></div>
               <div class="route-step" data-step="generating">
                 <span class="step-pip">02</span>
-                <div><strong>Generate TXT file</strong><small id="generation-detail">Not started</small></div>
+                <div><strong>Generate file</strong><small id="generation-detail">Not started</small></div>
               </div>
               <div class="rail-line"></div>
               <div class="route-step" data-step="delivery">
@@ -134,8 +147,8 @@
           </div>
           <div class="history-table-wrap">
             <table>
-              <thead><tr><th>Batch</th><th>Range</th><th>Entries</th><th>Generated</th><th>Delivery</th></tr></thead>
-              <tbody id="history-body"><tr class="empty-row"><td colspan="5"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr></tbody>
+              <thead><tr><th>Batch</th><th>Range</th><th>Entries</th><th>Format</th><th>Generated</th><th>Delivery</th></tr></thead>
+              <tbody id="history-body"><tr class="empty-row"><td colspan="6"><span class="empty-icon">⌁</span><span>No batches yet. Your first dispatch will land here.</span></td></tr></tbody>
             </table>
           </div>
         </section>
